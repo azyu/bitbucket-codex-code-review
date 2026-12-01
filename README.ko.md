@@ -38,7 +38,7 @@ flowchart LR
 
 **인프라 (로컬 개발 시 Docker Compose로 자동 구성):**
 
-- MySQL 26.7
+- MySQL 8.4
 - Redis
 
 ## Quick Start
@@ -124,7 +124,7 @@ DB/Redis, 포트, workspace base path, Bitbucket API base URL, Codex binary path
 |---|---|---|
 | `PORT` | HTTP 서버 포트 | `3000` |
 | `METRICS_PORT` | Prometheus 메트릭 포트 | `9463` |
-| `NODE_ENV` | 환경 | `development` |
+| `NODE_ENV` | 환경 (`development`, `production`, `test`, `staging`, `local`, 필수) | - |
 | `LOG_LEVEL` | 로그 레벨 | `info` |
 | `DASHBOARD_SECRET_KEY` | 내부 API Bearer key (최소 32 bytes, 필수) | - |
 | `SETTINGS_ENCRYPTION_KEY` | runtime secret AES-256-GCM key (정확히 32 bytes, 필수) | - |
@@ -133,22 +133,25 @@ DB/Redis, 포트, workspace base path, Bitbucket API base URL, Codex binary path
 
 | 환경변수 | 설명 | 기본값 |
 |---|---|---|
-| `DB_HOST` | MySQL 호스트 | `localhost` |
+| `DB_HOST` | MySQL 호스트 (필수) | - |
 | `DB_PORT` | MySQL 포트 | `3309` |
-| `DB_USERNAME` | DB 사용자 | `root` |
-| `DB_PASSWORD` | DB 비밀번호 | - |
-| `DB_NAME` | DB 이름 | `lxp_code_review` |
+| `DB_USERNAME` | DB 사용자 (필수) | - |
+| `DB_PASSWORD` | DB 비밀번호 (필수) | - |
+| `DB_NAME` | DB 이름 (필수) | - |
 | `DB_POOL_SIZE` | 커넥션 풀 크기 | `5` |
+| `DB_POOL_MAX_IDLE` | 풀 최대 유휴 커넥션 수 | `2` |
 | `DB_SYNCHRONIZE` | 스키마 자동 동기화 | `false` |
+| `DB_LOGGING` | TypeORM 쿼리 로깅 | `false` |
 
 ### Queue (Redis / BullMQ)
 
 | 환경변수 | 설명 | 기본값 |
 |---|---|---|
-| `REDIS_QUEUE_HOST` | Redis 호스트 | `localhost` |
-| `REDIS_QUEUE_PORT` | Redis 포트 | `6379` |
-| `REDIS_QUEUE_PASSWORD` | Redis 비밀번호 | - |
-| `REDIS_QUEUE_DB` | Redis DB 번호 | `0` |
+| `REDIS_QUEUE_HOST` | Redis 호스트 (필수) | - |
+| `REDIS_QUEUE_PORT` | Redis 포트 (필수) | - |
+| `REDIS_QUEUE_USERNAME` | Redis 사용자명 | `""` |
+| `REDIS_QUEUE_PASSWORD` | Redis 비밀번호 (필수, 빈 문자열 허용) | - |
+| `REDIS_QUEUE_DB` | Redis DB 번호 (필수) | - |
 | `QUEUE_RETRY_ATTEMPTS` | 최초 이관할 잡 총 시도 횟수 (1–10) | `3` |
 | `QUEUE_RETRY_DELAY` | 최초 이관할 재시도 딜레이 (ms) | `5000` |
 
@@ -252,7 +255,7 @@ pnpm lint:fix       # ESLint 자동 수정
 |---|---|---|
 | `GET` | `/api/internal/settings` | redacted runtime settings 조회 |
 | `PATCH` | `/api/internal/settings/global` | global 설정 CAS 갱신 |
-| `PATCH` | `/api/internal/settings/repositories/:workspaceSlug/:repoSlug` | repository override CAS 갱신 |
+| `PATCH` | `/api/internal/settings/repositories/:workspaceSlug/:repositorySlug` | repository override CAS 갱신 |
 | `GET` | `/api/internal/reviews/recent?limit=` | 최근 리뷰 목록 (limit 1..50, 기본 10) |
 | `GET` | `/api/internal/reviews/:id` | 리뷰 실행 1건 상세 조회 (입력 프롬프트 제외, 없으면 404) |
 | `GET` | `/api/internal/reviews/:id/prompt` | Codex에 전달한 입력 프롬프트 조회 (없으면 404) |
@@ -261,6 +264,15 @@ pnpm lint:fix       # ESLint 자동 수정
 | `GET` | `/api/internal/stats/repos/:workspaceSlug/:repoSlug` | 특정 workspace/repo의 누적 요약 통계 |
 
 repo 통계 응답에는 리뷰 건수, Codex 소요 시간과 전체 소요 시간, input·cached·output token 합계, 최신 리뷰 메타데이터가 담깁니다.
+
+## Health Endpoints
+
+`/api` prefix에서 제외되며 인증 없이 응답합니다(liveness/readiness 프로브 및 운영 모니터링용):
+
+| Method | Path | 설명 |
+|---|---|---|
+| `GET` | `/health` | 기본 서비스 상태 확인 (`200 OK`) |
+| `GET` | `/health/codex-auth` | Codex ChatGPT `auth.json` access token 상태 (`ok`이면 `200`, 그 외 `503`, `Cache-Control: no-store`) |
 
 ## Local Dashboard
 
@@ -275,7 +287,7 @@ repo 통계 응답에는 리뷰 건수, Codex 소요 시간과 전체 소요 시
 런타임 의존성은 없습니다 — 패키지의 의존성이 전부 devDependency라 `pnpm install --prod`는 아무것도
 설치하지 않습니다.
 
-`/dashboard` 아래 경로는 전부 완화된 CSP를 받습니다. Vite가 content hash가 붙은 파일명을 내보내므로
+`/dashboard` 아래 경로는 전부 전용 대시보드 CSP를 받습니다. Vite가 content hash가 붙은 파일명을 내보내므로
 `src/dashboard-csp.ts`의 `isDashboardPath()` prefix 판정 하나로 문서와 asset을 함께 처리합니다
 (정확 일치 목록을 두 곳에 중복해 두던 예전 구조를 대체했습니다). 현재 정책은 `script-src 'self'` /
 `style-src 'self'`로, 모든 directive에서 helmet 기본값보다 엄격합니다.
@@ -307,15 +319,18 @@ repo 통계 응답에는 리뷰 건수, Codex 소요 시간과 전체 소요 시
 ```
 src/
 ├── webhook/          # Webhook 수신, HMAC guard, 트리거 감지
-├── queue/            # BullMQ processor, 리뷰 포매터/타입
+├── queue/            # BullMQ processor, 프롬프트 빌더, 리뷰 포매터/타입
 ├── workspace/        # Git bare clone + worktree 관리
-├── codex/            # Codex CLI 실행
+├── codex/            # Codex CLI 실행 + 출력 스키마/파서
 ├── bitbucket/        # Bitbucket API 클라이언트
-├── review/           # ReviewRun entity + service
-├── internal/         # 내부 API (클러스터 전용)
-├── config/           # 환경변수 설정 + validation
-├── database/         # TypeORM 모듈
-├── entities/         # TypeORM entities
-├── lib/              # 공유 유틸 (logger, OTel, DB)
+├── review/           # ReviewRun 서비스 + 통계 조회
+├── settings/         # Runtime settings 서비스 (MySQL + AES-256-GCM)
+├── internal/         # 내부 API (Bearer 인증; ingress 노출 정책은 #83 참고)
+├── config/           # 환경변수 설정, 제한 상수 + validation
+├── constants/        # 공유 큐 상수
+├── database/         # TypeORM 모듈, standalone DataSource + migrations
+├── entities/         # TypeORM entities (ReviewRun, RuntimeSetting)
+├── lib/              # 공유 유틸 (logger, OTel, DB, body parser)
 └── main.ts           # 엔트리포인트
+dashboard/            # 내장 Svelte 5 + Vite + Tailwind v4 대시보드
 ```

@@ -49,7 +49,7 @@ jobs:
                  printf "::error::%d corepack pins, %d marked for Renovate\n", p, m; exit 1}}' Dockerfile
           docker build --target deps .
 
-      # Gates the automerged Renovate bump of the Dockerfile pin: the step
+      # Gates Renovate bumps of the Dockerfile Codex CLI pin: the step
       # above stops at the deps stage, so a Codex CLI that fails to run would
       # otherwise reach main unverified and only break the publish job.
       - name: Smoke-test pinned Codex CLI
@@ -58,8 +58,8 @@ jobs:
           test -n "$version"
           npm install -g "@openai/codex@$version"
           codex --version
-          # The flags src/codex/codex.service.ts:45-62 builds its argv from.
-          for flag in --model --sandbox --json --output-last-message; do
+          # The flags src/codex/codex.service.ts (buildCodexArgs) builds its argv from.
+          for flag in --model --sandbox --json --output-last-message --output-schema; do
             codex exec --help | grep -q -- "$flag" || {
               echo "::error::codex exec dropped $flag"; exit 1; }
           done
