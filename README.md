@@ -38,7 +38,7 @@ flowchart LR
 
 **Infrastructure (provisioned by Docker Compose for local development):**
 
-- MySQL 26.7
+- MySQL 8.4
 - Redis
 
 ## Quick Start
@@ -132,7 +132,7 @@ restarting the pod.
 |---|---|---|
 | `PORT` | HTTP server port | `3000` |
 | `METRICS_PORT` | Prometheus metrics port | `9463` |
-| `NODE_ENV` | Environment | `development` |
+| `NODE_ENV` | Environment (`development`, `production`, `test`, `staging`, `local`, required) | - |
 | `LOG_LEVEL` | Log level | `info` |
 | `DASHBOARD_SECRET_KEY` | Internal API bearer key (at least 32 bytes, required) | - |
 | `SETTINGS_ENCRYPTION_KEY` | AES-256-GCM key for runtime secrets (exactly 32 bytes, required) | - |
@@ -141,22 +141,25 @@ restarting the pod.
 
 | Variable | Description | Default |
 |---|---|---|
-| `DB_HOST` | MySQL host | `localhost` |
+| `DB_HOST` | MySQL host (required) | - |
 | `DB_PORT` | MySQL port | `3309` |
-| `DB_USERNAME` | DB user | `root` |
-| `DB_PASSWORD` | DB password | - |
-| `DB_NAME` | DB name | `lxp_code_review` |
+| `DB_USERNAME` | DB user (required) | - |
+| `DB_PASSWORD` | DB password (required) | - |
+| `DB_NAME` | DB name (required) | - |
 | `DB_POOL_SIZE` | Connection pool size | `5` |
+| `DB_POOL_MAX_IDLE` | Max idle connections in pool | `2` |
 | `DB_SYNCHRONIZE` | Automatic schema synchronization | `false` |
+| `DB_LOGGING` | TypeORM query logging | `false` |
 
 ### Queue (Redis / BullMQ)
 
 | Variable | Description | Default |
 |---|---|---|
-| `REDIS_QUEUE_HOST` | Redis host | `localhost` |
-| `REDIS_QUEUE_PORT` | Redis port | `6379` |
-| `REDIS_QUEUE_PASSWORD` | Redis password | - |
-| `REDIS_QUEUE_DB` | Redis DB number | `0` |
+| `REDIS_QUEUE_HOST` | Redis host (required) | - |
+| `REDIS_QUEUE_PORT` | Redis port (required) | - |
+| `REDIS_QUEUE_USERNAME` | Redis username | `""` |
+| `REDIS_QUEUE_PASSWORD` | Redis password (required; empty string allowed) | - |
+| `REDIS_QUEUE_DB` | Redis DB number (required) | - |
 | `QUEUE_RETRY_ATTEMPTS` | Total job attempts, imported once (1–10) | `3` |
 | `QUEUE_RETRY_DELAY` | Retry delay in ms, imported once | `5000` |
 
@@ -260,7 +263,7 @@ The API behind the dashboard and operational tooling. Every route requires
 |---|---|---|
 | `GET` | `/api/internal/settings` | redacted runtime settings |
 | `PATCH` | `/api/internal/settings/global` | CAS update of global settings |
-| `PATCH` | `/api/internal/settings/repositories/:workspaceSlug/:repoSlug` | CAS update of a repository override |
+| `PATCH` | `/api/internal/settings/repositories/:workspaceSlug/:repositorySlug` | CAS update of a repository override |
 | `GET` | `/api/internal/reviews/recent?limit=` | recent reviews (limit 1..50, default 10) |
 | `GET` | `/api/internal/reviews/:id` | one review run in detail, without the input prompt (404 if missing) |
 | `GET` | `/api/internal/reviews/:id/prompt` | the input prompt sent to Codex (404 if missing) |
@@ -269,6 +272,15 @@ The API behind the dashboard and operational tooling. Every route requires
 | `GET` | `/api/internal/stats/repos/:workspaceSlug/:repoSlug` | cumulative statistics for one workspace/repo |
 
 A repo statistics response carries the review count, Codex and total durations, input/cached/output token totals, and metadata for the latest review.
+
+## Health Endpoints
+
+Excluded from the `/api` prefix and unauthenticated (intended for liveness/readiness probes and operational monitoring):
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/health` | Basic service liveness check (`200 OK`) |
+| `GET` | `/health/codex-auth` | Codex ChatGPT `auth.json` access-token status (`200` when `ok`, `503` otherwise, `Cache-Control: no-store`) |
 
 ## Local Dashboard
 
@@ -283,7 +295,7 @@ static files built into `dist/dashboard/`, served by a single static mount in `m
 `/dashboard` prefix. It has no runtime dependencies — every dependency of the package is a
 devDependency, so `pnpm install --prod` installs nothing for it.
 
-Everything under `/dashboard` gets the relaxed CSP. Because Vite emits content-hashed filenames, the
+Everything under `/dashboard` gets the dedicated dashboard CSP. Because Vite emits content-hashed filenames, the
 single `isDashboardPath()` prefix check in `src/dashboard-csp.ts` covers the document and all its
 assets (replacing an older structure that duplicated an exact-match list in two places). The current
 policy is `script-src 'self'` / `style-src 'self'`, stricter than helmet's defaults on every
@@ -316,15 +328,18 @@ To use branch-diff reviews for large PRs, Codex's bubblewrap must be able to cre
 ```
 src/
 ├── webhook/          # Webhook intake, HMAC guard, trigger detection
-├── queue/            # BullMQ processor, review formatter/types
+├── queue/            # BullMQ processor, prompt builder, review formatter/types
 ├── workspace/        # Git bare clone + worktree management
-├── codex/            # Codex CLI execution
+├── codex/            # Codex CLI execution + output schema/parser
 ├── bitbucket/        # Bitbucket API client
-├── review/           # ReviewRun entity + service
-├── internal/         # Internal API (cluster only)
-├── config/           # Environment variable config + validation
-├── database/         # TypeORM module
-├── entities/         # TypeORM entities
-├── lib/              # Shared utilities (logger, OTel, DB)
+├── review/           # ReviewRun service + stats queries
+├── settings/         # Runtime settings service (MySQL + AES-256-GCM)
+├── internal/         # Internal API (Bearer-authenticated; see #83 for ingress exposure)
+├── config/           # Environment variable config, limits + validation
+├── constants/        # Shared queue constants
+├── database/         # TypeORM module, standalone DataSource + migrations
+├── entities/         # TypeORM entities (ReviewRun, RuntimeSetting)
+├── lib/              # Shared utilities (logger, OTel, DB, body parser)
 └── main.ts           # Entry point
+dashboard/            # Built-in Svelte 5 + Vite + Tailwind v4 dashboard
 ```

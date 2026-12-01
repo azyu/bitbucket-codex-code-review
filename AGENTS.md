@@ -7,7 +7,7 @@
 - 지정된 이슈는 `gh issue view <번호> --comments`로 읽고, 지정이 없으면 `gh issue list --state open --label backlog`에서 선택할 것
 - **DoD를 모두 확인했으면 승인을 묻지 말고 커밋 → push → PR 생성까지 진행할 것.** 작업 브랜치에서만 하고 `main`에 직접 push하지 않는다
 - DoD 중 확인하지 못한 항목이 있으면 커밋 전에 멈추고, 무엇을 왜 확인하지 못했는지 보고한 뒤 결정을 받는다
-- **PR 머지는 사용자가 "머지"를 명시했을 때만 한다.** 위 자동 진행 범위는 PR 생성까지다. 예외는 Renovate automerge뿐이다. "적용하자" 같은 말을 머지로 읽어 squash-merge한 사례가 있다(PR #92·#110, 2026-09-20). 다른 사례에서는 `gh pr merge 172`와 함께 사용자의 OrbStack까지 꺼 버렸다(2026-10-16)
+- **PR 머지는 사용자가 "머지"를 명시했을 때만 한다.** 위 자동 진행 범위는 PR 생성까지다. 현재 `renovate.json`의 automerge도 비활성화되어 있다. "적용하자" 같은 말을 머지로 읽어 squash-merge한 사례가 있다(PR #92·#110, 2026-09-20). 다른 사례에서는 `gh pr merge 172`와 함께 사용자의 OrbStack까지 꺼 버렸다(2026-10-16)
 
 ## Task Coordination (GitHub Issues)
 
@@ -45,7 +45,7 @@ PR을 열면 `chatgpt-codex-connector`가 리뷰를 남긴다. 결과는 즉시 
      ```
 4. 20분이 지나도 head 커밋 기준으로 완료되지 않으면 `@codex review` 댓글로 재트리거한다
 
-**PR을 연 턴은 대기를 걸어 둔 뒤에 끝낸다.** Monitor 같은 백그라운드 대기를 걸고, 완료 조건은 3의 마커 판정을 그대로 쓴다. 대기를 걸 수 없으면 "리뷰 미확인"이라고 명시하고 끝낸다. 확인 방법만 적혀 있던 시기에는, 에이전트가 PR을 열고 그대로 턴을 끝내는 일이 반복됐다. 그때마다 사용자가 "코멘트 확인"을 직접 다시 지시해야 했다(2026-09-09 세션에서 9회, PR #191 "멈춘 건가?", 2026-10-23).
+**PR을 연 턴은 대기를 걸어 둔 뒤에 끝낸다.** 백그라운드 대기(예: OpenCode의 `automation`/`shell` background, 또는 Claude Code의 `Monitor`)를 걸고, 완료 조건은 3의 마커 판정을 그대로 쓴다. 대기를 걸 수 없으면 "리뷰 미확인"이라고 명시하고 끝낸다. 확인 방법만 적혀 있던 시기에는, 에이전트가 PR을 열고 그대로 턴을 끝내는 일이 반복됐다. 그때마다 사용자가 "코멘트 확인"을 직접 다시 지시해야 했다(2026-09-09 세션에서 9회, PR #191 "멈춘 건가?", 2026-10-23).
 
 대기 시간 근거 — PR #85/#86/#101/#105에서 트리거→리뷰 게시 지연 24건을 측정(2026-09-17): 중앙값 8.0분, p90 10.6분, 최소 1.1분(지적 없음일 때). 표본 중 1건(165분)은 다른 요인으로 보여 제외했다. 큰 PR의 라운드트립은 6~10분대에 몰려 있고, 짧은 확인 요청은 1~3분에 돌아온다.
 
@@ -68,7 +68,7 @@ PR을 열면 `chatgpt-codex-connector`가 리뷰를 남긴다. 결과는 즉시 
 
 ## 의존성 업데이트 (Renovate)
 
-Renovate는 금요일 06:00~09:59(KST)에만 브랜치를 만들고 갱신한다. minor·patch는 `non-major dependencies` PR 하나로 묶이고, major는 꺼져 있으며, `@openai/codex`만 automerge를 위해 따로 PR을 받는다. 창이 06시 한 시간이 아닌 이유는 Mend 호스팅 앱이 저장소를 약 3시간마다 확인하기 때문이다 — 1시간 창은 그 주를 통째로 건너뛸 수 있다. `:noUnscheduledUpdates` 때문에 열린 PR도 창 밖에서는 리베이스되지 않는다. rebase 체크박스 요청은 창 밖에서도 받아들여지지만, 아래 기록처럼 충돌이 없으면 브랜치가 그대로일 수 있다. major 범프는 PR이 오지 않으므로 직접 챙긴다.
+Renovate는 금요일 09:00~12:59(KST, `renovate.json`의 `* 9-12 * * 5`)에만 브랜치를 만들고 갱신한다. minor·patch는 `weekly minor and patch dependencies`(`weekly-minor-patch`) PR 하나로 묶이고, major는 꺼져 있으며, `0.x` minor·`packageManager`·`custom.regex`·`@openai/codex`/`corepack`/`pnpm`/`node`/`npm`은 그룹 없이 개별 PR을 받는다. `automerge`는 전체 비활성화(`false`) 상태다. 창을 여러 시간으로 잡은 이유는 Mend 호스팅 앱이 저장소를 약 3시간마다 확인하기 때문이다 — 1시간 창은 그 주를 통째로 건너뛸 수 있다. `:noUnscheduledUpdates` 때문에 열린 PR도 창 밖에서는 리베이스되지 않는다. rebase 체크박스 요청은 창 밖에서도 받아들여지지만, 아래 기록처럼 충돌이 없으면 브랜치가 그대로일 수 있다. major 범프는 PR이 오지 않으므로 직접 챙긴다.
 
 Renovate PR의 CI green은 타입 호환성만 증명한다. 테스트가 실제 Redis/MySQL을 띄우지 않으므로 런타임 동작 변경은 통과한다. major 범프는 릴리스 노트의 BREAKING 항목을 코드에 직접 대조할 것.
 
@@ -84,7 +84,7 @@ peer dependency가 optional로 강등되는 변경은 lockfile이 이전 트리�
 
 CI가 빌드하는 이미지 레이어는 `--target deps`까지다. build·runtime stage에서만 깨지는 변경은 CI 전 항목 green으로 main에 들어가고 publish 잡에서야 터진다. Dockerfile이나 툴체인을 건드렸으면 `docker build .`를 직접 한 번 돌릴 것. 툴체인에는 build stage가 실행하는 도구도 들어간다 — patch 범프라도 vite처럼 플랫폼별 네이티브 바인딩(rolldown `@rolldown/binding-linux-*-musl`)이 lockfile에서 바뀌면, 로컬(glibc/darwin) build·test green은 Alpine에서 그 바인딩이 뜨는지를 증명하지 못한다(PR #150).
 
-pnpm 메이저를 올릴 때는 corepack부터 확인할 것. pnpm은 npm 패키지의 `bin` 매핑을 메이저마다 바꿨고(10 `bin/pnpm.cjs` → 11 `bin/pnpm.mjs` → 12 네이티브 런처), `node:*-alpine`에 번들된 corepack이 새 레이아웃을 모르면 `pnpm install`이 시작조차 못 하고 `MODULE_NOT_FOUND`로 죽는다. `pnpm/action-setup`은 멀쩡히 동작하므로 CI는 전부 통과한다 — 이미지만 깨진다(PR #112 → #114). 확인은 `docker run --rm node:24-alpine sh -c 'corepack enable && corepack prepare pnpm@<버전> --activate && pnpm -v'`.
+pnpm 메이저를 올릴 때는 corepack부터 확인할 것. pnpm은 npm 패키지의 `bin` 매핑을 메이저마다 바꿨고(10 `bin/pnpm.cjs` → 11 `bin/pnpm.mjs` → 12 네이티브 런처), `Dockerfile`에 핀된 corepack이 새 레이아웃을 모르면 `pnpm install`이 시작조차 못 하고 `MODULE_NOT_FOUND`로 죽는다. `pnpm/action-setup`은 멀쩡히 동작하므로 CI는 전부 통과한다 — 이미지만 깨진다(PR #112 → #114). Node 25부터는 이미지에 corepack이 번들되지 않으므로 `Dockerfile`의 핀을 함께 설치해 `docker run --rm node:26-alpine sh -c 'npm install -g corepack@<Dockerfile 핀> && corepack enable && corepack prepare pnpm@<버전> --activate && pnpm -v'`로 확인하거나 `docker build --target deps .`를 실행할 것.
 
 `minimumReleaseAge`는 pnpm·Renovate 양쪽에 2일로 맞춰져 있다. lockfile에 그보다 어린 항목이 있으면 경고가 아니라 install 실패다. 선언 범위가 어린 버전만 허용하면 `pnpm-workspace.yaml`의 `minimumReleaseAgeExclude`에 버전까지 박아 넣어야 하고, 해당 패키지가 다음에 올라가면 그 줄은 죽은 항목이 되므로 같이 지울 것.
 
@@ -120,15 +120,18 @@ Webhook(Bitbucket) → TriggerService → BullMQ Queue → ReviewProcessor
 | `src/bitbucket/bitbucket.service.ts` | Bitbucket REST API (댓글/인라인) |
 | `src/workspace/workspace.service.ts` | git bare repo + worktree 관리 |
 | `src/webhook/webhook.controller.ts` | 웹훅 진입점 + 큐 등록 |
-| `src/review/review.service.ts` | DB 상태 관리 (idempotency, supersede) |
+| `src/review/review.service.ts` | DB 상태 관리 (idempotency, supersede, 통계) |
+| `src/settings/runtime-settings.service.ts` | 런타임 설정 저장/복호화 및 스냅샷 해석 |
+| `src/internal/internal.controller.ts` | 대시보드·운영용 내부 API (`/api/internal/*`) |
 | `src/config/configuration.ts` | 환경 변수 기반 설정 |
+| `dashboard/` | Svelte 5 + Vite + Tailwind v4 내장 대시보드 |
 
 ## 빌드/테스트 명령어
 
 ```bash
-pnpm build          # nest build
-pnpm test           # jest
-pnpm lint           # eslint
+pnpm build          # nest build + dashboard vite build
+pnpm test           # jest + dashboard vitest
+pnpm lint           # eslint + dashboard svelte-check
 ```
 
 `pnpm test`는 jest 뒤에 `pnpm --filter dashboard test`(vitest)를 잇는다. 뒤에 붙인 인자는 마지막 명령으로 넘어가므로 `pnpm test --runInBand`는 jest가 통과한 뒤 vitest가 `Unknown option`으로 실패한다. jest 전용 플래그는 `pnpm test:cov --runInBand`나 `pnpm exec jest --runInBand`에 붙일 것.
