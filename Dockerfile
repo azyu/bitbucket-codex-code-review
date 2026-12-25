@@ -6,7 +6,7 @@ WORKDIR /app
 # launcher instead, so that Corepack dies with MODULE_NOT_FOUND before install.
 # Corepack 0.36.0 understands pnpm 12's launcher.
 # renovate: datasource=npm depName=corepack
-RUN npm install -g corepack@0.36.0 && corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 
 # pnpm-workspace.yaml plus every member's package.json: --frozen-lockfile
 # rejects a workspace lockfile whose importers are not all on disk.
@@ -20,7 +20,7 @@ FROM node:26-alpine AS build
 WORKDIR /app
 
 # renovate: datasource=npm depName=corepack
-RUN npm install -g corepack@0.36.0 && corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 
 COPY --from=deps /app/node_modules ./node_modules
 # Workspace members get their own node_modules of symlinks into the store.
@@ -40,7 +40,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 # renovate: datasource=npm depName=corepack
-RUN npm install -g corepack@0.36.0 && corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 # tini: PID 1 init that reaps orphaned grandchildren (codex-linux-sandbox)
 # spawned by the codex CLI. Without it Node leaks zombies until cgroup
 # pids.max is hit and new threads fail to spawn (EAGAIN).
