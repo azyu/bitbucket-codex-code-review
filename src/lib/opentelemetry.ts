@@ -27,6 +27,7 @@ import { MeterProvider } from "@opentelemetry/sdk-metrics";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 export interface IOpenTelemetryBootstrapConfig {
+  metricsHost?: string;
   metricsPort?: number;
   metricsEndpoint?: string;
   metricsEnabled?: boolean;
@@ -44,6 +45,7 @@ export async function initOpenTelemetry(
   serviceName: string,
   config?: IOpenTelemetryBootstrapConfig,
 ): Promise<IOpenTelemetryRuntime> {
+  const metricsHost = config?.metricsHost ?? "0.0.0.0";
   const metricsPort =
     config?.metricsPort ?? Number(process.env["METRICS_PORT"] || String(DEFAULTS.METRICS_PORT));
   const metricsEndpoint = config?.metricsEndpoint ?? "/metrics";
@@ -68,7 +70,10 @@ export async function initOpenTelemetry(
 
   let meterProvider: MeterProvider | undefined;
   if (metricsEnabled) {
+    // @opentelemetry/exporter-prometheus v0.300+ defaults to binding 'localhost',
+    // which breaks container scrapes and IPv4 loopback checks unless host is explicit.
     const prometheusExporter = new PrometheusExporter({
+      host: metricsHost,
       port: metricsPort,
       endpoint: metricsEndpoint,
     });
@@ -94,7 +99,7 @@ export async function initOpenTelemetry(
   const sdk = new NodeSDK({
     resource,
     textMapPropagator: new W3CTraceContextPropagator(),
-    ...(logRecordProcessor && { logRecordProcessor }),
+    ...(logRecordProcessor && { logRecordProcessors: [logRecordProcessor] }),
     ...(traceExporter && { traceExporter }),
     instrumentations: [
       new HttpInstrumentation(),
