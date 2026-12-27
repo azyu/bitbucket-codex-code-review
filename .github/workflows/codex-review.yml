@@ -1,0 +1,38 @@
+name: Review pull requests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        type: number
+        required: true
+
+permissions: {}
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       !github.event.pull_request.draft) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       github.event.comment.body == '/codex-review') ||
+      github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    uses: azyu/github-codex-code-review/.github/workflows/review.yml@30d6a40181dafbeb19c79d03a08b1096f7262402
+    with:
+      responses-api-endpoint: ${{ vars.CODEX_RESPONSES_URL }}
+      model: ${{ vars.CODEX_MODEL }}
+      language: ko
+      allow-bot-users: "renovate[bot]"
+    secrets:
+      openai-api-key: ${{ secrets.OPENAI_API_KEY }}
