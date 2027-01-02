@@ -2151,8 +2151,9 @@ describe("ReviewProcessor error handling", () => {
       }),
     );
     // 실패 기록이 입력을 덮어쓰지 않는다 — 프롬프트는 별도 update로만 쓴다.
-    expect(mockReviewService.claimFailure).toHaveBeenCalledWith(
+    expect(mockReviewService.claimStatus).toHaveBeenCalledWith(
       1,
+      "failed",
       expect.not.objectContaining({ reviewPrompt: expect.anything() }),
     );
   });
@@ -2181,8 +2182,9 @@ describe("ReviewProcessor error handling", () => {
       ),
     );
 
-    expect(mockReviewService.claimFailure).toHaveBeenCalledWith(
+    expect(mockReviewService.claimStatus).toHaveBeenCalledWith(
       1,
+      "failed",
       expect.objectContaining({
         durationMs: 2200,
         inputTokens: 1500,
@@ -2214,6 +2216,7 @@ describe("ReviewProcessor error handling", () => {
     await expect(processor.process(job)).rejects.toThrow("Git clone failed");
 
     expect(mockReviewService.claimFailure).not.toHaveBeenCalled();
+    expect(mockReviewService.claimStatus).not.toHaveBeenCalledWith(1, "failed", expect.anything());
     expect(mockBitbucketService.replyToComment).not.toHaveBeenCalled();
     expect(mockBitbucketService.createComment).not.toHaveBeenCalled();
   });
@@ -2259,8 +2262,9 @@ describe("ReviewProcessor error handling", () => {
         "Review authentication failure: repository=my-workspace/my-repo stage=git",
       );
       expect(rejection).toBeInstanceOf(UnrecoverableError);
-      expect(mockReviewService.claimFailure).toHaveBeenCalledWith(
+      expect(mockReviewService.claimStatus).toHaveBeenCalledWith(
         1,
+        "failed",
         expect.objectContaining({
           errorMessage: expect.stringContaining("Authentication failed"),
         }),
@@ -2290,8 +2294,9 @@ describe("ReviewProcessor error handling", () => {
 
     await expect(processor.process(job)).rejects.toThrow("Git clone failed");
 
-    expect(mockReviewService.claimFailure).toHaveBeenCalledWith(
+    expect(mockReviewService.claimStatus).toHaveBeenCalledWith(
       1,
+      "failed",
       expect.objectContaining({
         errorMessage: expect.stringContaining("Git clone failed"),
       }),
@@ -2344,6 +2349,7 @@ describe("ReviewProcessor error handling", () => {
       await expect(processor.process(job)).rejects.toThrow("Codex run failed");
 
       expect(mockReviewService.claimFailure).not.toHaveBeenCalled();
+      expect(mockReviewService.claimStatus).not.toHaveBeenCalledWith(1, "failed", expect.anything());
       expect(updateData).toHaveBeenCalledWith({
         ...baseJobData,
         priorAttemptsUsage: {
@@ -2395,6 +2401,7 @@ describe("ReviewProcessor error handling", () => {
       expect(rejection).not.toBeInstanceOf(UnrecoverableError);
       expect((rejection as Error).message).toBe("Git clone failed");
       expect(mockReviewService.claimFailure).not.toHaveBeenCalled();
+      expect(mockReviewService.claimStatus).not.toHaveBeenCalledWith(1, "failed", expect.anything());
     });
 
     it("adds prior attempts' usage when the retry completes", async () => {
@@ -2441,8 +2448,9 @@ describe("ReviewProcessor error handling", () => {
 
       await expect(processor.process(job)).rejects.toThrow("Git clone failed");
 
-      expect(mockReviewService.claimFailure).toHaveBeenCalledWith(
+      expect(mockReviewService.claimStatus).toHaveBeenCalledWith(
         1,
+        "failed",
         expect.objectContaining({
           durationMs: 4000,
           inputTokens: 1000,
@@ -2451,7 +2459,7 @@ describe("ReviewProcessor error handling", () => {
         }),
       );
       expect(
-        totalDurationArg(mockReviewService.claimFailure.mock.calls[0]),
+        totalDurationArg(mockReviewService.claimStatus.mock.calls.at(-1)),
       ).toBeGreaterThanOrEqual(5000);
     });
   });
@@ -2534,8 +2542,9 @@ describe("ReviewProcessor error handling", () => {
 
     // 클레임 실패(DB 장애)가 최종 실패 보고를 건너뛰면 런이 preparing으로 영구 잔류한다.
     // "거부"가 아니라 "장애"이므로 침묵하지 않고 이전처럼 알린다.
-    expect(mockReviewService.claimFailure).toHaveBeenCalledWith(
+    expect(mockReviewService.claimStatus).toHaveBeenCalledWith(
       1,
+      "failed",
       expect.objectContaining({
         errorMessage: expect.stringContaining("db unavailable"),
       }),
@@ -2950,7 +2959,7 @@ describe("ReviewProcessor error handling", () => {
     mockWorkspaceService.cleanupWorktree.mockResolvedValue(undefined);
     // Codex 도중 대체된 런의 실패는 SUPERSEDED를 덮어써서는 안 되고, 낡은 커밋에 실패
     // 댓글을 달아서도 안 된다. "거부"는 DB의 확정 판정이므로 침묵이 옳다.
-    mockReviewService.claimFailure.mockResolvedValue(false);
+    mockReviewService.claimStatus.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
     const job = {
       data: baseJobData,
@@ -2960,7 +2969,7 @@ describe("ReviewProcessor error handling", () => {
 
     await expect(processor.process(job)).rejects.toThrow("Git clone failed");
 
-    expect(mockReviewService.claimFailure).toHaveBeenCalled();
+    expect(mockReviewService.claimStatus).toHaveBeenCalledWith(1, "failed", expect.anything());
     expect(mockBitbucketService.replyToComment).not.toHaveBeenCalled();
     expect(mockBitbucketService.createComment).not.toHaveBeenCalled();
   });

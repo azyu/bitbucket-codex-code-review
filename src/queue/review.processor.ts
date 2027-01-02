@@ -172,6 +172,7 @@ export class ReviewProcessor
     let codexResult: ICodexReviewResult | undefined;
     let reviewDiff = "";
     let publishStarted = false;
+    let lostLock = false;
     let resultCommentId: number | undefined;
     let credentials: IJobCredentialSnapshot | undefined;
 
@@ -283,6 +284,20 @@ export class ReviewProcessor
         ),
       );
     } catch (err) {
+      // Stalled recovery reuses the run, worktree and attemptsMade. Only the
+      // current token may carry usage forward or fail a pre-publication run.
+      if (!publishStarted && job.token) {
+        const renewed = await job
+          .extendLock(job.token, this.worker.opts.lockDuration!)
+          .catch(() => 0);
+        if (!renewed) {
+          lostLock = true;
+          this.logger.warn(
+            `Skipping failure handling without a confirmed lock for run ${data.reviewRunId}`,
+          );
+          throw err;
+        }
+      }
       const error = err as Error;
       const failedCodexResult =
         codexResult ||
@@ -331,17 +346,22 @@ export class ReviewProcessor
       // DB가 "이 런은 더 이상 활성이 아니다"라고 확정한 경우에만 알림을 건너뛴다.
       let failureClaimed = true;
       try {
-        failureClaimed = await this.reviewService.claimFailure(
-          data.reviewRunId,
-          {
-            reviewOutput: failedCodexResult?.rawOutput,
-            resultCommentId,
-            ...usage,
-            codexModel: failedCodexResult?.model,
-            codexReasoningEffort: failedCodexResult?.reasoningEffort ?? undefined,
-            errorMessage: error.message.substring(0, 2000),
-          },
-        );
+        const failure = {
+          reviewOutput: failedCodexResult?.rawOutput,
+          resultCommentId,
+          ...usage,
+          codexModel: failedCodexResult?.model,
+          codexReasoningEffort: failedCodexResult?.reasoningEffort ?? undefined,
+          errorMessage: error.message.substring(0, 2000),
+        };
+        // A stalled attempt can fail while another worker owns PUBLISHING.
+        failureClaimed = publishStarted
+          ? await this.reviewService.claimFailure(data.reviewRunId, failure)
+          : await this.reviewService.claimStatus(
+              data.reviewRunId,
+              ReviewRunStatus.FAILED,
+              failure,
+            );
       } catch (statusErr) {
         this.logger.error(
           `Failed to persist FAILED status: ${(statusErr as Error).message}`,
@@ -388,7 +408,7 @@ export class ReviewProcessor
       throw err; // Re-throw to let BullMQ handle retry
     } finally {
       // Cleanup worktree
-      if (worktreePath && bareRepoPath) {
+      if (!lostLock && worktreePath && bareRepoPath) {
         await this.workspaceService
           .cleanupWorktree(worktreePath, bareRepoPath)
           .catch((err) => {
