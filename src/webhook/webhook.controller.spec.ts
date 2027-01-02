@@ -51,7 +51,7 @@ describe("WebhookController", () => {
     findLatestByPr: jest.fn(),
     createReviewRun: jest.fn(),
     supersedeActivePrReviews: jest.fn(),
-    updateStatus: jest.fn(),
+    claimStatus: jest.fn(),
   };
   const bitbucketService = {
     createComment: jest.fn(),
@@ -126,7 +126,7 @@ describe("WebhookController", () => {
     reviewService.findLatestByPr.mockResolvedValue(null);
     reviewService.createReviewRun.mockResolvedValue({ id: 99 });
     reviewService.supersedeActivePrReviews.mockResolvedValue(undefined);
-    reviewService.updateStatus.mockResolvedValue(undefined);
+    reviewService.claimStatus.mockResolvedValue(true);
     bitbucketService.createComment.mockResolvedValue({ id: 1 });
     bitbucketService.replyToComment.mockResolvedValue({ id: 2 });
     triggerService.shouldAutoReview.mockReturnValue(false);
@@ -466,7 +466,7 @@ describe("WebhookController", () => {
 
     // FAILED + 게시 증거 없음이어야 findDuplicateRun가 row를 지우고
     // Bitbucket 재시도를 통과시킨다. queued로 남으면 재시도가 duplicate로 삼켜진다.
-    expect(reviewService.updateStatus).toHaveBeenCalledWith(
+    expect(reviewService.claimStatus).toHaveBeenCalledWith(
       99,
       ReviewRunStatus.FAILED,
       expect.objectContaining({

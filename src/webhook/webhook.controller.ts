@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
+import { QueryFailedError } from "typeorm";
 import { ServiceLogger } from "@lib/logger";
 import { REVIEW_QUEUE_NAME } from "../constants/queue.constants";
 import { TriggerService } from "./trigger.service";
@@ -21,7 +22,7 @@ import {
   IBitbucketWebhookBase,
   IWebhookPrPayload,
 } from "./interfaces/webhook.interfaces";
-import { ReviewRunStatus, TriggerType } from "../entities/review-run.entity";
+import { type ReviewRunEntity, ReviewRunStatus, TriggerType } from "../entities/review-run.entity";
 import {
   type IDuplicateReviewRun,
   ReviewService,
@@ -206,7 +207,6 @@ export class WebhookController {
     return result;
   }
 
-  /** 공통: idempotency 체크 + stale job 제거 + DB 생성 + supersede + 큐 등록 */
   private async enqueueReview(
     prPayload: IWebhookPrPayload,
     triggerType: TriggerType,
@@ -237,6 +237,30 @@ export class WebhookController {
       return { accepted: false, reason: "Duplicate request", duplicate };
     }
 
+    // Only the winner of the unique insert may remove a retained job.
+    let reviewRun: ReviewRunEntity;
+    try {
+      reviewRun = await this.reviewService.createReviewRun({
+        ...prPayload,
+        idempotencyKey,
+        triggerType,
+        triggerCommentId,
+        settingsSnapshot: settings,
+      });
+    } catch (err) {
+      if (
+        !(err instanceof QueryFailedError) ||
+        !("code" in err.driverError) ||
+        err.driverError.code !== "ER_DUP_ENTRY"
+      ) {
+        throw err;
+      }
+      const winner = await this.reviewService.findDuplicateRun(idempotencyKey);
+      if (!winner) throw err;
+      return { accepted: false, reason: "Duplicate request", duplicate: winner };
+    }
+
+    let enqueueJobId = jobId;
     // 새 ID와 전환 전 idempotencyKey ID를 모두 정리해 rolling deploy 중 재큐잉을
     // 안전하게 유지한다. 이전 job은 queue retention이 끝난 뒤 자연히 조회되지 않는다.
     for (const staleJobId of [
@@ -252,27 +276,14 @@ export class WebhookController {
           this.logger.log(`Removed stale BullMQ job: ${staleJobId}`);
         }
       } catch (err) {
+        // BullMQ acknowledges an existing ID without replacing its payload.
+        // A failed worker can still hold the lock while notifying the PR.
+        if (staleJobId === jobId) enqueueJobId = `${jobId}.${reviewRun.id}`;
         this.logger.error(
           `Failed to remove stale job: ${(err as Error).message}`,
         );
       }
     }
-
-    const reviewRun = await this.reviewService.createReviewRun({
-      ...prPayload,
-      idempotencyKey,
-      triggerType,
-      triggerCommentId,
-      settingsSnapshot: settings,
-    });
-
-    // Supersede any active reviews for the same PR
-    await this.reviewService.supersedeActivePrReviews(
-      prPayload.workspaceSlug,
-      prPayload.repositorySlug,
-      prPayload.pullRequestId,
-      reviewRun.id,
-    );
 
     const jobData: IReviewJobData = {
       reviewRunId: reviewRun.id,
@@ -287,8 +298,14 @@ export class WebhookController {
     // findDuplicateRun가 지우고 재시도를 허용하므로, 이 마킹이 없으면 방금 만든
     // queued row가 Bitbucket 재시도까지 duplicate로 삼켜 PR이 무응답으로 남는다.
     try {
+      await this.reviewService.supersedeActivePrReviews(
+        prPayload.workspaceSlug,
+        prPayload.repositorySlug,
+        prPayload.pullRequestId,
+        reviewRun.id,
+      );
       await this.reviewQueue.add("review", jobData, {
-        jobId,
+        jobId: enqueueJobId,
         attempts: settings.retryAttempts,
         backoff: {
           type: "exponential",
@@ -296,7 +313,7 @@ export class WebhookController {
         },
       });
     } catch (err) {
-      await this.reviewService.updateStatus(
+      await this.reviewService.claimStatus(
         reviewRun.id,
         ReviewRunStatus.FAILED,
         { errorMessage: `Failed to enqueue: ${(err as Error).message}` },
